@@ -13,19 +13,19 @@
       "localizedDescription": "Live TV from your own Xtream Codes IPTV subscription: automatic best quality, one connection, favorites, search, Sports Center, picture-in-picture.",
       "iconURL": "https://raw.githubusercontent.com/majedaw/XtreamLive/main/ios/XtreamLive/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
       "tintColor": "4F8DFF",
-      "version": "1.0.1",
-      "versionDate": "2026-12-13T19:49:10Z",
-      "versionDescription": "Version 1.0.1 (build 2)",
-      "downloadURL": "https://github.com/majedaw/XtreamLive/releases/download/ios-1.0.1/XtreamLive-iOS.ipa",
-      "size": 633330,
+      "version": "1.0.2",
+      "versionDate": "2026-12-13T20:01:51Z",
+      "versionDescription": "Version 1.0.2 (build 3)",
+      "downloadURL": "https://github.com/majedaw/XtreamLive/releases/download/ios-1.0.2/XtreamLive-iOS.ipa",
+      "size": 637369,
       "versions": [
         {
-          "version": "1.0.1",
-          "buildVersion": "2",
-          "date": "2026-12-13T19:49:10Z",
-          "localizedDescription": "Version 1.0.1 (build 2)",
-          "downloadURL": "https://github.com/majedaw/XtreamLive/releases/download/ios-1.0.1/XtreamLive-iOS.ipa",
-          "size": 633330,
+          "version": "1.0.2",
+          "buildVersion": "3",
+          "date": "2026-12-13T20:01:51Z",
+          "localizedDescription": "Version 1.0.2 (build 3)",
+          "downloadURL": "https://github.com/majedaw/XtreamLive/releases/download/ios-1.0.2/XtreamLive-iOS.ipa",
+          "size": 637369,
           "minOSVersion": "16.0"
         }
       ]
