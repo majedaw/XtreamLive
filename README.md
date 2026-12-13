@@ -42,7 +42,8 @@ You sign in with the server address, username and password from your IPTV provid
 | **Amazon Fire TV Stick / Cube** | ⚠️ Should work (not tested) | Downloader app with the same APK link. |
 | **Samsung TV** (Tizen) | ❌ No | Samsung TVs can't install Android apps. Plug in a Google TV Streamer, Chromecast with Google TV or Fire TV Stick instead. |
 | **LG TV** (webOS) | ❌ No | Same: use a Google TV or Fire TV stick. |
-| **Mac, iPhone, iPad, Apple TV** | ❌ No | Not available. |
+| **iPhone / iPad** (iOS 16 or newer) | ✅ Yes | Through AltStore with a free Apple ID (see below). Channels must offer HLS (m3u8). |
+| **Mac, Apple TV** | ❌ No | Not available. |
 
 ### Installing on a TV (Google TV / Android TV / Fire TV)
 
@@ -55,6 +56,21 @@ You sign in with the server address, username and password from your IPTV provid
 4. Choose **Install**, open XtreamLive and sign in.
 
 After that, the TV app finds new versions by itself and offers **Install now**, so there's no link to type again.
+
+### Installing on an iPhone / iPad
+
+XtreamLive isn't on the App Store. It's installed with **AltStore**, using your own free Apple ID.
+
+1. On a Windows PC, install **iTunes** and **iCloud** from Apple's website (not the Microsoft Store versions), then **AltServer** from [altstore.io](https://altstore.io).
+2. Plug in the iPhone, tap **Trust**, and in iTunes turn on **Sync with this iPhone over Wi‑Fi**.
+3. AltServer tray icon → **Install AltStore** → your iPhone, then sign in with your Apple ID.
+4. On the iPhone: Settings → General → **VPN & Device Management** → trust your Apple ID. Then Settings → Privacy & Security → **Developer Mode** → on.
+5. In AltStore: **Browse → Sources → +** and add
+   `https://raw.githubusercontent.com/majedaw/XtreamLive/main/altstore.json`
+   then open **XtreamLive** there and tap **Get**.
+
+**Updates:** AltStore shows an **Update** button on XtreamLive when a new version is out, and the app tells you too.
+**7-day limit:** free Apple IDs sign apps for 7 days. AltStore renews them automatically when the iPhone and PC (with AltServer running) are on the same Wi‑Fi; otherwise tap **Refresh All** in AltStore.
 
 ### Remote control (TV)
 
