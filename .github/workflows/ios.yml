@@ -1,0 +1,66 @@
+# Builds the iPhone app on GitHub's Mac machines (free for public repositories) and publishes
+# XtreamLive-iOS.ipa as the release "ios-<version>". The .ipa is unsigned: AltStore / Sideloadly sign it
+# with your own Apple ID when they install it.
+name: iPhone app
+
+on:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ios
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ios/XtreamLive.xcodeproj -scheme XtreamLive -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tee build.log | grep -E "error:|warning: unre|BUILD" || true
+          test -d build/Build/Products/Release-iphoneos/XtreamLive.app
+
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/XtreamLive.app Payload/
+          zip -qry XtreamLive-iOS.ipa Payload
+          ls -l XtreamLive-iOS.ipa
+
+      - name: Show compile errors
+        if: failure()
+        run: grep -E "error:" build.log | head -60 || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XtreamLive-iOS
+          path: XtreamLive-iOS.ipa
+
+      - name: Publish release ios-<version>
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(grep 'MARKETING_VERSION' ios/project.yml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG="ios-$VER"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" XtreamLive-iOS.ipa --clobber
+          else
+            gh release create "$TAG" XtreamLive-iOS.ipa --title "XtreamLive iPhone $VER" --latest=false \
+              --notes "iPhone app $VER. Install XtreamLive-iOS.ipa with AltStore or Sideloadly (see the README)."
+          fi
