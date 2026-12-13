@@ -29,12 +29,20 @@ enum Theme {
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var updates = Updates.shared
 
     var body: some View {
         Group {
             if model.loggedIn { MainTabs() } else { LoginView() }
         }
         .task { await model.start() }
+        .task { await updates.check(manual: false) }
+        .alert("New version available", isPresented: $updates.showAlert) {
+            Button("Open AltStore") { updates.openAltStore() }
+            Button("Later", role: .cancel) {}
+        } message: {
+            Text("XtreamLive \(updates.available ?? "") is out. In AltStore, go to My Apps and tap Update. Your login and favorites stay.")
+        }
         .fullScreenCover(item: $model.watching) { _ in PlayerScreen().environmentObject(model) }
         .sheet(isPresented: $model.askCountries) { CountriesView(firstTime: true).environmentObject(model) }
     }

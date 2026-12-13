@@ -7,6 +7,7 @@ struct SettingsTab: View {
     @State private var speed: String?
     @State private var testing = false
     @State private var confirmSignOut = false
+    @ObservedObject private var updates = Updates.shared
 
     var body: some View {
         NavigationStack {
@@ -44,7 +45,14 @@ struct SettingsTab: View {
                     Button("Sign out", role: .destructive) { confirmSignOut = true }
                 }
                 Section {
-                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                    LabeledContent("Version", value: updates.current)
+                    Button("Check for updates") { Task { await updates.check(manual: true) } }
+                    if updates.available != nil {
+                        Button("Update in AltStore") { updates.openAltStore() }
+                    }
+                    if !updates.lastResult.isEmpty {
+                        Text(updates.lastResult).font(.footnote).foregroundStyle(.secondary)
+                    }
                 } footer: {
                     Text("Live channels from your own Xtream Codes account. Best quality is picked automatically, one connection at a time.")
                 }

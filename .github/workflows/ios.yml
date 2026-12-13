@@ -30,9 +30,11 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
+          # Build number = this run's number, so every build counts as newer for AltStore.
           xcodebuild build \
             -project ios/XtreamLive.xcodeproj -scheme XtreamLive -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tee build.log | grep -E "error:|warning: unre|BUILD" || true
           test -d build/Build/Products/Release-iphoneos/XtreamLive.app
 
@@ -64,3 +66,60 @@ jobs:
             gh release create "$TAG" XtreamLive-iOS.ipa --title "XtreamLive iPhone $VER" --latest=false \
               --notes "iPhone app $VER. Install XtreamLive-iOS.ipa with AltStore or Sideloadly (see the README)."
           fi
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+
+      # AltStore source: AltStore reads this file and shows an Update button when the version changes.
+      # Add it once in AltStore: Browse > Sources > + > https://raw.githubusercontent.com/<repo>/main/altstore.json
+      - name: Update the AltStore source (altstore.json)
+        run: |
+          REPO="${{ github.repository }}"
+          SIZE=$(stat -f%z XtreamLive-iOS.ipa)
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          URL="https://github.com/$REPO/releases/download/$TAG/XtreamLive-iOS.ipa"
+          ICON="https://raw.githubusercontent.com/$REPO/main/ios/XtreamLive/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          DESC="Live TV from your own Xtream Codes IPTV subscription: automatic best quality, one connection, favorites, search, Sports Center, picture-in-picture."
+          cat > altstore.json <<EOF
+          {
+            "name": "XtreamLive",
+            "identifier": "com.xtreamlive.source",
+            "subtitle": "Live TV player for your own Xtream Codes subscription",
+            "iconURL": "$ICON",
+            "website": "https://github.com/$REPO",
+            "apps": [
+              {
+                "name": "XtreamLive",
+                "bundleIdentifier": "com.xtreamlive.ios",
+                "developerName": "XtreamLive",
+                "subtitle": "Live TV for your Xtream Codes account",
+                "localizedDescription": "$DESC",
+                "iconURL": "$ICON",
+                "tintColor": "4F8DFF",
+                "version": "$VER",
+                "versionDate": "$DATE",
+                "versionDescription": "Version $VER (build ${{ github.run_number }})",
+                "downloadURL": "$URL",
+                "size": $SIZE,
+                "versions": [
+                  {
+                    "version": "$VER",
+                    "buildVersion": "${{ github.run_number }}",
+                    "date": "$DATE",
+                    "localizedDescription": "Version $VER (build ${{ github.run_number }})",
+                    "downloadURL": "$URL",
+                    "size": $SIZE,
+                    "minOSVersion": "16.0"
+                  }
+                ]
+              }
+            ],
+            "news": []
+          }
+          EOF
+          python3 -m json.tool altstore.json > /dev/null
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add altstore.json
+          git commit -m "AltStore source: iPhone $VER (build ${{ github.run_number }})" || exit 0
+          git pull --rebase --quiet origin main
+          git push origin HEAD:main
