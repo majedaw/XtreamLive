@@ -13,9 +13,14 @@ struct PlayerScreen: View {
     var body: some View {
         ZStack {
             Theme.navy.ignoresSafeArea()
-            SystemPlayer(player: player.player)
+            SystemPlayer(player: player.player, onClose: { model.closePlayer() })
                 .ignoresSafeArea()
-                .onTapGesture { showBar() }
+                // Taps still reach Apple's controls; they also bring back the channel name and buttons.
+                .simultaneousGesture(TapGesture().onEnded { showBar() })
+                // Backup way out: swipe down on the video.
+                .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { g in
+                    if g.translation.height > 120 && abs(g.translation.width) < 80 { model.closePlayer() }
+                })
 
             if !player.status.isEmpty {
                 VStack(spacing: 10) {
@@ -39,10 +44,6 @@ struct PlayerScreen: View {
             }
 
             if barVisible { topBar.transition(.opacity) }
-            else {
-                // Apple's player keeps taps for its own controls: a tap along the top brings the bar back.
-                VStack { Color.clear.frame(height: 90).contentShape(Rectangle()).onTapGesture { showBar() }; Spacer() }
-            }
         }
         .statusBarHidden(!barVisible)
         .onAppear { showBar() }
@@ -50,10 +51,11 @@ struct PlayerScreen: View {
         .task { loadEpg() }
     }
 
+    // Apple's player has its own top row (X, picture-in-picture, AirPlay, volume), so the channel name sits
+    // just below it and the star joins the ▲/▼ buttons on the right.
     private var topBar: some View {
         VStack {
             HStack(alignment: .top, spacing: 12) {
-                Button { model.closePlayer() } label: { roundIcon("xmark") }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.watching?.cleanName ?? "").font(.headline).foregroundStyle(.white).lineLimit(1)
                     if let now = epg.first(where: { $0.start <= Date() && $0.end > Date() }) {
@@ -63,24 +65,27 @@ struct PlayerScreen: View {
                         Text(v.label).font(.caption2.bold()).foregroundStyle(.white.opacity(0.7))
                     }
                 }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+                .allowsHitTesting(false)
                 Spacer()
-                if let g = model.watching {
-                    Button { model.toggleFavorite(g) } label: { roundIcon(model.isFavorite(g) ? "star.fill" : "star") }
-                }
             }
-            .padding(.horizontal).padding(.top, 8)
+            .padding(.horizontal).padding(.top, 62)
             Spacer()
-            if model.playContext.count > 1 {
-                HStack {
-                    Spacer()
-                    VStack(spacing: 14) {
+            HStack {
+                Spacer()
+                VStack(spacing: 14) {
+                    if let g = model.watching {
+                        Button { model.toggleFavorite(g); showBar() } label: { roundIcon(model.isFavorite(g) ? "star.fill" : "star") }
+                    }
+                    if model.playContext.count > 1 {
                         Button { model.zap(-1); showBar() } label: { roundIcon("chevron.up") }
                         Button { model.zap(1); showBar() } label: { roundIcon("chevron.down") }
                     }
-                    .padding(.trailing)
                 }
-                Spacer()
+                .padding(.trailing)
             }
+            Spacer()
         }
     }
 
@@ -106,11 +111,29 @@ struct PlayerScreen: View {
 }
 
 /// Apple's player view: native controls, picture-in-picture, AirPlay.
+/// Its own X button closes the channel.
 struct SystemPlayer: UIViewControllerRepresentable {
     let player: AVPlayer
+    let onClose: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onClose: onClose) }
+
+    final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
+        var onClose: () -> Void
+        init(onClose: @escaping () -> Void) { self.onClose = onClose }
+
+        // Apple's X ends its "full screen" mode; here that means closing the player.
+        func playerViewController(_ playerViewController: AVPlayerViewController,
+                                  willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+            coordinator.animate(alongsideTransition: nil) { ctx in
+                if !ctx.isCancelled { DispatchQueue.main.async { self.onClose() } }
+            }
+        }
+    }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
+        vc.delegate = context.coordinator
         vc.player = player
         vc.allowsPictureInPicturePlayback = true
         vc.canStartPictureInPictureAutomaticallyFromInline = true
@@ -120,6 +143,7 @@ struct SystemPlayer: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {
+        context.coordinator.onClose = onClose
         if vc.player !== player { vc.player = player }
     }
 }
