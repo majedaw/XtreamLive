@@ -16,7 +16,8 @@ struct PlayerScreen: View {
             SystemPlayer(player: player.player, onClose: { model.closePlayer() })
                 .ignoresSafeArea()
                 // Taps still reach Apple's controls; they also bring back the channel name and buttons.
-                .simultaneousGesture(TapGesture().onEnded { showBar() })
+                // A tap shows or hides Apple's controls; ours follow the same tap so they come and go together.
+                .simultaneousGesture(TapGesture().onEnded { barVisible ? hideBar() : showBar() })
                 // Backup way out: swipe down on the video.
                 .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { g in
                     if g.translation.height > 120 && abs(g.translation.width) < 80 { model.closePlayer() }
@@ -71,10 +72,10 @@ struct PlayerScreen: View {
                 Spacer()
             }
             .padding(.horizontal).padding(.top, 62)
-            Spacer()
+            Spacer(minLength: 8)
             HStack {
                 Spacer()
-                VStack(spacing: 14) {
+                VStack(spacing: 10) {
                     if let g = model.watching {
                         Button { model.toggleFavorite(g); showBar() } label: { roundIcon(model.isFavorite(g) ? "star.fill" : "star") }
                     }
@@ -85,22 +86,29 @@ struct PlayerScreen: View {
                 }
                 .padding(.trailing)
             }
-            Spacer()
+            // Keep clear of Apple's bottom row (LIVE, timeline, speed, audio and subtitles).
+            Spacer(minLength: 120)
         }
     }
 
     private func roundIcon(_ name: String) -> some View {
         Image(systemName: name).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-            .frame(width: 42, height: 42).background(.black.opacity(0.5), in: Circle())
+            .frame(width: 40, height: 40).background(.black.opacity(0.5), in: Circle())
     }
 
     private func showBar() {
         withAnimation { barVisible = true }
         hideTask?.cancel()
+        // Apple's controls hide after about 4 seconds; ours go at the same time.
         hideTask = Task {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             if !Task.isCancelled { withAnimation { barVisible = false } }
         }
+    }
+
+    private func hideBar() {
+        hideTask?.cancel()
+        withAnimation { barVisible = false }
     }
 
     private func loadEpg() {
