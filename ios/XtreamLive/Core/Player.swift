@@ -158,24 +158,62 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    /// Watchdog: a failed item, or a stream stuck loading for 20 s, counts as dropped.
+    /// Watchdog, same timing as the Windows app (checked every 2 s):
+    ///  - picture frozen (playing, but the video time stopped moving) for 8 s → reconnect;
+    ///  - stuck buffering for 12 s → reconnect;
+    ///  - 4 buffering stalls within 90 s → the stream is unstable: move to the next version.
+    /// A pause by the viewer (Apple's button or picture-in-picture) is left alone.
     private func startWatchdog() {
         watchdog = Task { [weak self] in
             var waitingSince: Date?
+            var wasWaiting = false
+            var lastTime = -1.0
+            var lastProgress = Date()
+            var stalls: [Date] = []
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard let self else { return }
-                // .paused = the viewer pressed pause (Apple's button or picture-in-picture): leave it alone.
-                // Only .waitingToPlayAtSpecifiedRate (wants to play but no data) counts as a stall.
-                if self.playing && !self.paused && self.player.timeControlStatus != .paused {
-                    if self.player.currentItem?.status == .failed { waitingSince = nil; self.dropped("failed"); continue }
-                    if self.player.timeControlStatus != .playing {
-                        if let s = waitingSince {
-                            if Date().timeIntervalSince(s) > 20 { waitingSince = nil; self.dropped("stalled") }
-                        } else { waitingSince = Date() }
-                    } else { waitingSince = nil }
-                } else { waitingSince = nil }
+                let now = Date()
+                let tcs = self.player.timeControlStatus
+                guard self.playing && !self.paused && tcs != .paused else {
+                    waitingSince = nil; wasWaiting = false; lastTime = -1; lastProgress = now
+                    continue
+                }
+                if self.player.currentItem?.status == .failed { waitingSince = nil; wasWaiting = false; lastTime = -1; lastProgress = now; self.dropped("failed"); continue }
+
+                // Buffering
+                if tcs == .waitingToPlayAtSpecifiedRate {
+                    if !wasWaiting {
+                        wasWaiting = true
+                        stalls.removeAll { now.timeIntervalSince($0) > 90 }
+                        stalls.append(now)
+                        if stalls.count >= 4 {
+                            stalls.removeAll(); waitingSince = nil; wasWaiting = false; lastTime = -1; lastProgress = now; self.unstable(); continue
+                        }
+                    }
+                    if let s = waitingSince {
+                        if now.timeIntervalSince(s) > 12 { waitingSince = nil; wasWaiting = false; lastTime = -1; lastProgress = now; self.dropped("stuck buffering"); continue }
+                    } else { waitingSince = now }
+                } else { waitingSince = nil; wasWaiting = false }
+
+                // Frozen picture while "playing"
+                if tcs == .playing {
+                    let t = self.player.currentTime().seconds
+                    if t.isFinite && abs(t - lastTime) > 0.01 { lastTime = t; lastProgress = now }
+                    if now.timeIntervalSince(lastProgress) > 8 { waitingSince = nil; wasWaiting = false; lastTime = -1; lastProgress = now; self.dropped("frozen") ; continue }
+                } else { lastProgress = now }
             }
+        }
+    }
+
+    /// Too many stalls on this version: try the next one (like Windows).
+    private func unstable() {
+        guard let g = current else { return }
+        if currentIndex + 1 < g.variants.count {
+            playing = false
+            recentDrops.removeAll()
+            if let v = currentVariant { store.markBad(v.stream.id) }
+            play(g, startIndex: currentIndex + 1, reconnecting: true)
         }
     }
 }
