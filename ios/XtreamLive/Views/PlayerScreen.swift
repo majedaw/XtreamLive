@@ -1,34 +1,44 @@
 import SwiftUI
 import AVKit
+import AVFoundation
 
-/// Full-screen player: Apple's own controls (pause, picture-in-picture, AirPlay, audio and subtitles),
-/// plus a top bar with the channel and buttons for the channel above / below in the list.
+/// Full-screen player with its own controls, so everything shows and hides together on one tap:
+/// close, picture-in-picture, AirPlay, mute, back / forward 10 s, play / pause, LIVE, audio and subtitles,
+/// favorite star, and the channel above / below in the list.
 struct PlayerScreen: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var player = PlayerController.shared
-    @State private var barVisible = true
+    @StateObject private var pip = PipBox()
+    @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
-    @State private var epg: [EpgItem] = []
+    @State private var muted = false
+    @State private var canSkip = false        // the stream keeps enough past video to rewind
+    @State private var behindLive = false
+    @State private var audioGroup: AVMediaSelectionGroup?
+    @State private var subtitleGroup: AVMediaSelectionGroup?
+    @State private var loadedItem: AVPlayerItem?
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         ZStack {
             Theme.navy.ignoresSafeArea()
-            SystemPlayer(player: player.player, onClose: { model.closePlayer() })
-                .ignoresSafeArea()
-                // Taps still reach Apple's controls; they also bring back the channel name and buttons.
-                // A tap shows or hides Apple's controls; ours follow the same tap so they come and go together.
-                .simultaneousGesture(TapGesture().onEnded { barVisible ? hideBar() : showBar() })
-                // Backup way out: swipe down on the video.
+            VideoSurface(player: player.player, pip: pip).ignoresSafeArea()
+
+            // Tap anywhere: show / hide all controls. Swipe down: close.
+            Color.clear.contentShape(Rectangle()).ignoresSafeArea()
+                .onTapGesture { controlsVisible ? hideControls() : showControls() }
                 .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { g in
                     if g.translation.height > 120 && abs(g.translation.width) < 80 { model.closePlayer() }
                 })
+
+            if controlsVisible { controls.transition(.opacity) }
 
             if !player.status.isEmpty {
                 VStack(spacing: 10) {
                     ProgressView().tint(.white)
                     Text(player.status).foregroundStyle(.white)
                 }
-                .padding(18).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                .padding(18).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
                 .allowsHitTesting(false)
             }
 
@@ -43,118 +53,254 @@ struct PlayerScreen: View {
                 }
                 .padding(20).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 14)).padding()
             }
-
-            if barVisible { topBar.transition(.opacity) }
         }
-        .statusBarHidden(!barVisible)
-        .onAppear { showBar() }
-        .onChange(of: model.watching) { _ in showBar(); loadEpg() }
-        // Pause / play: keep ours up while paused (like Apple's), restart the hide timer on play.
-        .onChange(of: player.viewerPaused) { _ in if barVisible { showBar() } }
-        .task { loadEpg() }
+        .statusBarHidden(!controlsVisible)
+        .onAppear { showControls() }
+        .onChange(of: model.watching) { _ in showControls(); audioGroup = nil; subtitleGroup = nil; loadedItem = nil }
+        // Paused: controls stay up. Playing again: they hide after a few seconds.
+        .onChange(of: player.viewerPaused) { _ in if controlsVisible { showControls() } }
+        .onReceive(tick) { _ in refreshState() }
     }
 
-    // Apple's player has its own top row (X, picture-in-picture, AirPlay, volume), so the channel name sits
-    // just below it and the star joins the ▲/▼ buttons on the right.
-    private var topBar: some View {
-        VStack {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.watching?.cleanName ?? "").font(.headline).foregroundStyle(.white).lineLimit(1)
-                    if let now = epg.first(where: { $0.start <= Date() && $0.end > Date() }) {
-                        Text("Now: \(now.title)").font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
-                    }
-                    if let v = player.currentVariant, !v.label.isEmpty {
-                        Text(v.label).font(.caption2.bold()).foregroundStyle(.white.opacity(0.7))
+    // MARK: Controls
+
+    private var controls: some View {
+        ZStack {
+            LinearGradient(colors: [.black.opacity(0.55), .clear, .clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea().allowsHitTesting(false)
+
+            VStack {
+                // Top row
+                HStack(spacing: 14) {
+                    icon("xmark") { model.closePlayer() }
+                    if pip.supported { icon(pip.active ? "pip.exit" : "pip.enter") { pip.toggle() } }
+                    AirPlayButton().frame(width: 44, height: 44)
+                    Spacer()
+                    icon(muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+                        muted.toggle(); player.player.isMuted = muted; showControls()
                     }
                 }
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
-                .allowsHitTesting(false)
                 Spacer()
+                // Bottom row
+                HStack {
+                    Button { goLive() } label: {
+                        Text("LIVE").font(.caption.bold()).foregroundStyle(.white)
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(behindLive ? Color.gray.opacity(0.7) : Theme.live, in: Capsule())
+                    }
+                    Spacer()
+                    if audioOptions.count > 1 || !subtitleOptions.isEmpty { tracksMenu }
+                }
             }
-            .padding(.horizontal).padding(.top, 62)
-            Spacer(minLength: 8)
+            .padding(.horizontal, 18).padding(.vertical, 8)
+
+            // Center: back 10 / play-pause / forward 10
+            if player.status.isEmpty {
+                HStack(spacing: 48) {
+                    if canSkip { icon("gobackward.10", size: 30) { skip(-10) } }
+                    icon(player.viewerPaused ? "play.fill" : "pause.fill", size: 42) { togglePlay() }
+                    if canSkip {
+                        icon("goforward.10", size: 30) { skip(10) }
+                            .disabled(!behindLive).opacity(behindLive ? 1 : 0.35)
+                    }
+                }
+            }
+
+            // Right side: favorite, channel above / below
             HStack {
                 Spacer()
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     if let g = model.watching {
-                        Button { model.toggleFavorite(g); showBar() } label: { roundIcon(model.isFavorite(g) ? "star.fill" : "star") }
+                        roundButton(model.isFavorite(g) ? "star.fill" : "star") { model.toggleFavorite(g); showControls() }
                     }
                     if model.playContext.count > 1 {
-                        Button { model.zap(-1); showBar() } label: { roundIcon("chevron.up") }
-                        Button { model.zap(1); showBar() } label: { roundIcon("chevron.down") }
+                        roundButton("chevron.up") { model.zap(-1); showControls() }
+                        roundButton("chevron.down") { model.zap(1); showControls() }
                     }
                 }
-                .padding(.trailing)
+                .padding(.trailing, 18)
             }
-            // Keep clear of Apple's bottom row (LIVE, timeline, speed, audio and subtitles).
-            Spacer(minLength: 120)
         }
     }
 
-    private func roundIcon(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-            .frame(width: 40, height: 40).background(.black.opacity(0.5), in: Circle())
+    private var audioOptions: [AVMediaSelectionOption] { audioGroup?.options ?? [] }
+    private var subtitleOptions: [AVMediaSelectionOption] { subtitleGroup?.options ?? [] }
+
+    private var tracksMenu: some View {
+        let item = player.player.currentItem
+        return Menu {
+            if audioOptions.count > 1, let g = audioGroup {
+                Section("Audio") {
+                    ForEach(audioOptions, id: \.self) { o in
+                        Button { item?.select(o, in: g) } label: {
+                            if item?.currentMediaSelection.selectedMediaOption(in: g) == o { Label(o.displayName, systemImage: "checkmark") }
+                            else { Text(o.displayName) }
+                        }
+                    }
+                }
+            }
+            if !subtitleOptions.isEmpty, let g = subtitleGroup {
+                Section("Subtitles") {
+                    Button { item?.select(nil, in: g) } label: {
+                        if item?.currentMediaSelection.selectedMediaOption(in: g) == nil { Label("Off", systemImage: "checkmark") }
+                        else { Text("Off") }
+                    }
+                    ForEach(subtitleOptions, id: \.self) { o in
+                        Button { item?.select(o, in: g) } label: {
+                            if item?.currentMediaSelection.selectedMediaOption(in: g) == o { Label(o.displayName, systemImage: "checkmark") }
+                            else { Text(o.displayName) }
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "captions.bubble").font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
     }
 
-    private func showBar() {
-        withAnimation { barVisible = true }
+    private func icon(_ name: String, size: CGFloat = 20, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: size, weight: .semibold)).foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.4), radius: 3)
+                .frame(width: size + 26, height: size + 26).contentShape(Rectangle())
+        }
+    }
+
+    private func roundButton(_ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 40, height: 40).background(.black.opacity(0.5), in: Circle())
+        }
+    }
+
+    // MARK: Actions
+
+    private func showControls() {
+        withAnimation(.easeOut(duration: 0.2)) { controlsVisible = true }
         hideTask?.cancel()
-        // Apple's controls stay up while paused, and hide after about 4 seconds while playing; ours do the same.
-        if player.viewerPaused { return }
+        if player.viewerPaused { return }   // stay up while paused
         hideTask = Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if !Task.isCancelled { withAnimation { barVisible = false } }
+            if !Task.isCancelled { withAnimation(.easeIn(duration: 0.25)) { controlsVisible = false } }
         }
     }
 
-    private func hideBar() {
+    private func hideControls() {
         hideTask?.cancel()
-        withAnimation { barVisible = false }
+        withAnimation(.easeIn(duration: 0.2)) { controlsVisible = false }
     }
 
-    private func loadEpg() {
-        epg = []
-        guard let g = model.watching, let id = g.variants.first?.stream.id, let api = model.api else { return }
-        Task { let items = await api.shortEpg(id, limit: 2); if model.watching == g { epg = items } }
+    private func togglePlay() {
+        let p = player.player
+        if p.timeControlStatus == .paused { p.play() } else { p.pause() }
+        showControls()
+    }
+
+    private func liveRange() -> CMTimeRange? {
+        guard let r = player.player.currentItem?.seekableTimeRanges.last?.timeRangeValue,
+              r.duration.seconds.isFinite, r.duration.seconds > 0 else { return nil }
+        return r
+    }
+
+    private func skip(_ secs: Double) {
+        guard let r = liveRange() else { return }
+        let cur = player.player.currentTime().seconds
+        let t = min(max(cur + secs, r.start.seconds + 1), r.end.seconds - 2)
+        player.player.seek(to: CMTime(seconds: t, preferredTimescale: 600))
+        showControls()
+    }
+
+    private func goLive() {
+        if let r = liveRange() {
+            player.player.seek(to: CMTime(seconds: r.end.seconds - 2, preferredTimescale: 600))
+        }
+        player.player.play()
+        showControls()
+    }
+
+    /// Once a second: can this stream rewind, are we behind live, which audio / subtitle tracks exist.
+    private func refreshState() {
+        guard let item = player.player.currentItem else { canSkip = false; behindLive = false; return }
+        if let r = liveRange(), r.duration.seconds > 20 {
+            canSkip = true
+            behindLive = r.end.seconds - player.player.currentTime().seconds > 15
+        } else { canSkip = false; behindLive = false }
+        if muted != player.player.isMuted { muted = player.player.isMuted }
+        if loadedItem !== item && item.status == .readyToPlay {
+            loadedItem = item
+            let asset = item.asset
+            Task {
+                let a = try? await asset.loadMediaSelectionGroup(for: .audible)
+                let s = try? await asset.loadMediaSelectionGroup(for: .legible)
+                if player.player.currentItem === item { audioGroup = a ?? nil; subtitleGroup = s ?? nil }
+            }
+        }
     }
 }
 
-/// Apple's player view: native controls, picture-in-picture, AirPlay.
-/// Its own X button closes the channel.
-struct SystemPlayer: UIViewControllerRepresentable {
+// MARK: - Video, picture-in-picture, AirPlay
+
+final class PlayerLayerView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
+/// Just the picture (no built-in controls).
+struct VideoSurface: UIViewRepresentable {
     let player: AVPlayer
-    let onClose: () -> Void
+    let pip: PipBox
 
-    func makeCoordinator() -> Coordinator { Coordinator(onClose: onClose) }
-
-    final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
-        var onClose: () -> Void
-        init(onClose: @escaping () -> Void) { self.onClose = onClose }
-
-        // Apple's X ends its "full screen" mode; here that means closing the player.
-        func playerViewController(_ playerViewController: AVPlayerViewController,
-                                  willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
-            coordinator.animate(alongsideTransition: nil) { ctx in
-                if !ctx.isCancelled { DispatchQueue.main.async { self.onClose() } }
-            }
-        }
+    func makeUIView(context: Context) -> PlayerLayerView {
+        let v = PlayerLayerView()
+        v.backgroundColor = UIColor(red: 0.055, green: 0.10, blue: 0.18, alpha: 1)
+        v.playerLayer.player = player
+        v.playerLayer.videoGravity = Store.shared.pictureFill ? .resizeAspectFill : .resizeAspect
+        pip.attach(v.playerLayer)
+        return v
     }
 
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let vc = AVPlayerViewController()
-        vc.delegate = context.coordinator
-        vc.player = player
-        vc.allowsPictureInPicturePlayback = true
-        vc.canStartPictureInPictureAutomaticallyFromInline = true
-        vc.videoGravity = Store.shared.pictureFill ? .resizeAspectFill : .resizeAspect
-        vc.view.backgroundColor = UIColor(red: 0.055, green: 0.10, blue: 0.18, alpha: 1)
-        return vc
+    func updateUIView(_ v: PlayerLayerView, context: Context) {
+        if v.playerLayer.player !== player { v.playerLayer.player = player }
+    }
+}
+
+/// Picture-in-picture: the button, and automatic when you swipe home while watching.
+final class PipBox: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
+    @Published var active = false
+    private var controller: AVPictureInPictureController?
+    var supported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
+
+    func attach(_ layer: AVPlayerLayer) {
+        guard controller == nil, supported else { return }
+        let made: AVPictureInPictureController? = AVPictureInPictureController(playerLayer: layer)
+        guard let c = made else { return }
+        c.canStartPictureInPictureAutomaticallyFromInline = true
+        c.delegate = self
+        controller = c
     }
 
-    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {
-        context.coordinator.onClose = onClose
-        if vc.player !== player { vc.player = player }
+    func toggle() {
+        guard let c = controller else { return }
+        if c.isPictureInPictureActive { c.stopPictureInPicture() } else { c.startPictureInPicture() }
     }
+
+    func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) { active = true }
+    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) { active = false }
+    func pictureInPictureController(_ c: AVPictureInPictureController,
+                                    restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void) {
+        done(true)
+    }
+}
+
+/// Apple's AirPlay picker.
+struct AirPlayButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let v = AVRoutePickerView()
+        v.tintColor = .white
+        v.activeTintColor = UIColor(Theme.accent)
+        v.prioritizesVideoDevices = true
+        return v
+    }
+    func updateUIView(_ v: AVRoutePickerView, context: Context) {}
 }
