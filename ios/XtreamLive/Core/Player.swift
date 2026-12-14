@@ -18,6 +18,9 @@ final class PlayerController: ObservableObject {
     @Published private(set) var status = ""          // "Connecting…", "" = playing / idle
     @Published private(set) var failure: String?     // shown when no version of the channel works
     @Published private(set) var paused = false
+    /// Paused by the viewer with Apple's controls (Apple keeps its controls on screen meanwhile).
+    @Published private(set) var viewerPaused = false
+    private var timeControlObs: NSKeyValueObservation?
 
     var api: XtreamAPI?
     var onStarted: ((ChannelGroup) -> Void)?
@@ -39,6 +42,13 @@ final class PlayerController: ObservableObject {
         observers.append(nc.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] n in
             Task { @MainActor in self?.itemProblem(n.object as? AVPlayerItem, "ended") }
         })
+        timeControlObs = player.observe(\.timeControlStatus, options: [.new]) { [weak self] p, _ in
+            let isPaused = p.timeControlStatus == .paused && p.currentItem != nil
+            Task { @MainActor in
+                guard let self else { return }
+                if self.viewerPaused != isPaused { self.viewerPaused = isPaused }
+            }
+        }
         startWatchdog()
     }
 
@@ -126,6 +136,9 @@ final class PlayerController: ObservableObject {
 
     private func itemProblem(_ item: AVPlayerItem?, _ why: String) {
         guard playing, let item, item === player.currentItem else { return }
+        // Paused: don't reconnect now. If the stream is dead when play is pressed, the watchdog sees the
+        // failed item then and reconnects.
+        if player.timeControlStatus == .paused { return }
         dropped(why)
     }
 
@@ -152,7 +165,9 @@ final class PlayerController: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard let self else { return }
-                if self.playing && !self.paused {
+                // .paused = the viewer pressed pause (Apple's button or picture-in-picture): leave it alone.
+                // Only .waitingToPlayAtSpecifiedRate (wants to play but no data) counts as a stall.
+                if self.playing && !self.paused && self.player.timeControlStatus != .paused {
                     if self.player.currentItem?.status == .failed { waitingSince = nil; self.dropped("failed"); continue }
                     if self.player.timeControlStatus != .playing {
                         if let s = waitingSince {

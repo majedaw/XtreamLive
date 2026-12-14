@@ -49,6 +49,8 @@ struct PlayerScreen: View {
         .statusBarHidden(!barVisible)
         .onAppear { showBar() }
         .onChange(of: model.watching) { _ in showBar(); loadEpg() }
+        // Pause / play: keep ours up while paused (like Apple's), restart the hide timer on play.
+        .onChange(of: player.viewerPaused) { _ in if barVisible { showBar() } }
         .task { loadEpg() }
     }
 
@@ -99,7 +101,8 @@ struct PlayerScreen: View {
     private func showBar() {
         withAnimation { barVisible = true }
         hideTask?.cancel()
-        // Apple's controls hide after about 4 seconds; ours go at the same time.
+        // Apple's controls stay up while paused, and hide after about 4 seconds while playing; ours do the same.
+        if player.viewerPaused { return }
         hideTask = Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             if !Task.isCancelled { withAnimation { barVisible = false } }
