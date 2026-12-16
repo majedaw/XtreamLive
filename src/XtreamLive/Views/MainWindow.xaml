@@ -1,0 +1,550 @@
+<Window x:Class="XtreamLive.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:XtreamLive.Views"
+        Title="XtreamLive" Width="1280" Height="760" MinWidth="900" MinHeight="520"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13"
+        Background="{DynamicResource BgBrush}"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Window.Resources>
+        <v:LogoConverter x:Key="Logo"/>
+        <v:BoolToVisibilityConverter x:Key="BoolVis"/>
+        <v:EmptyToCollapsedConverter x:Key="EmptyVis"/>
+        <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="TopRow" Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition x:Name="StatusRow" Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ================= Top bar ================= -->
+        <Border x:Name="TopBar" Grid.Row="0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,0,1" Padding="14,8">
+            <DockPanel LastChildFill="False">
+                <TextBlock DockPanel.Dock="Left" Text="&#xE7F4;" FontFamily="{StaticResource Icons}" FontSize="18"
+                           Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <TextBlock DockPanel.Dock="Left" Text="XtreamLive" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border x:Name="AccountPill" DockPanel.Dock="Left" CornerRadius="6" Padding="9,3" Margin="14,0,0,0"
+                        Background="{DynamicResource Panel2Brush}" VerticalAlignment="Center" Cursor="Hand"
+                        MouseLeftButtonUp="AccountPill_Click" ToolTip="Account details and speed test">
+                    <TextBlock x:Name="AccountText" Text="Connecting…" FontSize="12" Foreground="{DynamicResource Text2Brush}"/>
+                </Border>
+
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE7E8;" ToolTip="Sign out" Click="SignOut_Click"/>
+                <Button x:Name="RefreshButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE72C;"
+                        ToolTip="Refresh channel list" Click="Refresh_Click"/>
+                <Button x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE713;"
+                        ToolTip="Settings" Click="Settings_Click"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE7F4;" ToolTip="TV mode: big-screen, remote-friendly (T)"
+                        Click="TvMode_Click"/>
+                <Button DockPanel.Dock="Right" Height="30" Padding="10,0" Margin="0,0,8,0" Click="Guide_Click" Focusable="False"
+                        ToolTip="Full TV guide with replays (G)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE787;" FontFamily="{StaticResource Icons}" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                        <TextBlock Text="TV guide" FontSize="12" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button DockPanel.Dock="Right" Height="30" Padding="10,0" Margin="0,0,8,0" Click="Sports_Click" Focusable="False"
+                        ToolTip="Sports Center: games, live scores, where to watch, reminders (E)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE7FC;" FontFamily="{StaticResource Icons}" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                        <TextBlock Text="Sports" FontSize="12" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+            </DockPanel>
+        </Border>
+
+        <!-- ================= 3 columns ================= -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="CatCol" Width="210" MinWidth="140"/>
+                <ColumnDefinition x:Name="Split1Col" Width="Auto"/>
+                <ColumnDefinition x:Name="ChanCol" Width="320" MinWidth="220"/>
+                <ColumnDefinition x:Name="Split2Col" Width="Auto"/>
+                <ColumnDefinition Width="*" MinWidth="360"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Categories -->
+            <DockPanel x:Name="CategoryPanel" Grid.Column="0" Background="{DynamicResource PanelBrush}">
+                <!-- Country filter -->
+                <Button x:Name="CountryButton" DockPanel.Dock="Top" Margin="10,10,10,0" HorizontalContentAlignment="Stretch"
+                        Click="CountryButton_Click" ToolTip="Choose which countries/languages to show">
+                    <DockPanel>
+                        <TextBlock Text="&#xE70D;" DockPanel.Dock="Right" FontFamily="{StaticResource Icons}" FontSize="9"
+                                   Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                        <TextBlock Text="&#xE774;" DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" FontSize="12"
+                                   Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="CountryButtonText" Text="Countries: all" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+
+                <Popup x:Name="CountryPopup" PlacementTarget="{Binding ElementName=CountryButton}" Placement="Bottom"
+                       StaysOpen="False" AllowsTransparency="True" VerticalOffset="4" Closed="CountryPopup_Closed">
+                    <Border Background="#20252D" BorderBrush="#363C46" BorderThickness="1" CornerRadius="8" Padding="12" Width="300">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="Show channels from" FontWeight="SemiBold" FontSize="14"/>
+                            <TextBlock DockPanel.Dock="Top" Text="Unticked countries are hidden everywhere: categories, search and All channels."
+                                       FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10"/>
+                            <TextBox x:Name="CountrySearchBox" DockPanel.Dock="Top" Tag="Find a country" Height="30" Margin="0,0,0,8"
+                                     TextChanged="CountrySearchBox_TextChanged"/>
+                            <TextBlock x:Name="CountryError" DockPanel.Dock="Bottom" Text="Pick at least one country" FontSize="11"
+                                       Foreground="{DynamicResource DangerBrush}" Margin="0,6,0,0" Visibility="Collapsed"/>
+                            <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" LastChildFill="False">
+                                <Button Content="Select all" Height="28" FontSize="12" Click="CountryAll_Click"/>
+                                <Button Content="Clear" Height="28" FontSize="12" Margin="6,0,0,0" Click="CountryNone_Click"/>
+                                <Button DockPanel.Dock="Right" Content="Done" Height="28" FontSize="12" Style="{StaticResource PrimaryButton}"
+                                        Click="CountryDone_Click"/>
+                            </DockPanel>
+                            <ListBox x:Name="CountryList" MaxHeight="340">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
+                                        <Setter Property="Padding" Value="6,4"/>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" FontSize="11"
+                                                       Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                                            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Label}" Foreground="{DynamicResource TextBrush}"/>
+                                            </CheckBox>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                    </Border>
+                </Popup>
+
+                <!-- Category search -->
+                <Grid DockPanel.Dock="Top" Margin="10,8,10,0">
+                    <TextBox x:Name="CategorySearchBox" Tag="Search categories" Height="30" Padding="26,0,8,0"
+                             TextChanged="CategorySearchBox_TextChanged"/>
+                    <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                               VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False"/>
+                </Grid>
+
+                <TextBlock DockPanel.Dock="Top" Text="Categories" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="14,10,0,6"/>
+
+                <!-- Hidden categories (only when some are hidden) -->
+                <Button x:Name="HiddenButton" DockPanel.Dock="Bottom" Margin="10,4,10,10" Height="28" FontSize="12"
+                        Foreground="{DynamicResource Text2Brush}" Click="HiddenButton_Click" Visibility="Collapsed"
+                        ToolTip="Show categories you hid again"/>
+                <Popup x:Name="HiddenPopup" DockPanel.Dock="Bottom" PlacementTarget="{Binding ElementName=HiddenButton}" Placement="Top"
+                       StaysOpen="False" AllowsTransparency="True" VerticalOffset="-4">
+                    <Border Background="#20252D" BorderBrush="#363C46" BorderThickness="1" CornerRadius="8" Padding="12" Width="300">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="Hidden categories" FontWeight="SemiBold" FontSize="14"/>
+                            <TextBlock DockPanel.Dock="Top" Text="Their channels are hidden everywhere (favorites and your groups still show them)."
+                                       FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10"/>
+                            <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" LastChildFill="False">
+                                <Button Content="Show all" Height="28" FontSize="12" Click="UnhideAll_Click"/>
+                                <Button DockPanel.Dock="Right" Content="Done" Height="28" FontSize="12" Style="{StaticResource PrimaryButton}"
+                                        Click="HiddenDone_Click"/>
+                            </DockPanel>
+                            <ListBox x:Name="HiddenList" MaxHeight="320">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
+                                        <Setter Property="Padding" Value="6,3"/>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Show" Height="24" FontSize="11" Padding="10,0"
+                                                    Tag="{Binding Id}" Click="Unhide_Click"/>
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                    </Border>
+                </Popup>
+
+                <ListBox x:Name="CategoryList" SelectionChanged="CategoryList_SelectionChanged"
+                         ContextMenuOpening="CategoryList_ContextMenuOpening">
+                    <ListBox.ContextMenu>
+                        <ContextMenu/>
+                    </ListBox.ContextMenu>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                           VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding Icon}" FontFamily="{StaticResource Icons}" FontSize="12"
+                                           Foreground="{Binding IconBrush}" VerticalAlignment="Center" Margin="0,0,8,0"
+                                           Visibility="{Binding Icon, Converter={StaticResource EmptyVis}}"/>
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <GridSplitter x:Name="Split1" Grid.Column="1" Width="1" Background="{DynamicResource BorderBrush}"
+                          HorizontalAlignment="Center" VerticalAlignment="Stretch" ResizeBehavior="PreviousAndNext"/>
+
+            <!-- Channels -->
+            <DockPanel x:Name="ChannelPanel" Grid.Column="2" Background="{DynamicResource PanelBrush}">
+                <!-- Now playing (click = jump back to it) -->
+                <Border x:Name="NowPlayingBox" DockPanel.Dock="Top" Background="{DynamicResource AccentSoftBrush}" Padding="12,8"
+                        Cursor="Hand" MouseLeftButtonUp="NowPlaying_Click" Visibility="Collapsed"
+                        ToolTip="Show the playing channel in the list">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE768;" FontFamily="{StaticResource Icons}" FontSize="10" Foreground="{DynamicResource AccentBrush}"
+                                       VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="Now playing" FontSize="11" Foreground="{DynamicResource AccentBrush}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="NowPlayingName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <Grid DockPanel.Dock="Top" Margin="10,10,10,6">
+                    <TextBox x:Name="SearchBox" Tag="Search all channels  (Ctrl+F)" Padding="28,0,8,0"
+                             TextChanged="SearchBox_TextChanged"/>
+                    <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                               VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False"/>
+                </Grid>
+
+                <TextBlock DockPanel.Dock="Bottom" Text="Double-click or Enter to watch · right-click for more" FontSize="11"
+                           Foreground="{DynamicResource MutedBrush}" Margin="12,6,12,8"/>
+
+                <Grid>
+                    <ListBox x:Name="ChannelList" SelectionChanged="ChannelList_SelectionChanged"
+                             MouseDoubleClick="ChannelList_MouseDoubleClick" ContextMenuOpening="ChannelList_ContextMenuOpening">
+                        <ListBox.ContextMenu>
+                            <ContextMenu/>
+                        </ListBox.ContextMenu>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Number}" FontSize="10" Foreground="{DynamicResource MutedBrush}"
+                                               Width="26" TextAlignment="Right" VerticalAlignment="Center" Margin="-6,0,8,0"/>
+                                    <Grid DockPanel.Dock="Left" Width="44" Height="30" Margin="0,0,10,0">
+                                        <Border Background="{DynamicResource Panel2Brush}" CornerRadius="4">
+                                            <TextBlock Text="{Binding Initials}" FontSize="10" Foreground="{DynamicResource Text2Brush}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Image Source="{Binding Icon, Converter={StaticResource Logo}, IsAsync=False}" Stretch="Uniform"
+                                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    </Grid>
+                                    <Border DockPanel.Dock="Right" Background="{DynamicResource LiveSoftBrush}" CornerRadius="4" Padding="5,1"
+                                            VerticalAlignment="Center" Margin="6,0,0,0"
+                                            Visibility="{Binding IsPlaying, Converter={StaticResource BoolVis}}">
+                                        <TextBlock Text="LIVE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource LiveBrush}"/>
+                                    </Border>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding BestLabel}" FontSize="10" Foreground="{DynamicResource MutedBrush}"
+                                               VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                    <TextBlock DockPanel.Dock="Right" Text="&#xE735;" FontFamily="{StaticResource Icons}" FontSize="11"
+                                               Foreground="#FACC15" VerticalAlignment="Center" Margin="6,0,0,0"
+                                               Visibility="{Binding IsFavorite, Converter={StaticResource BoolVis}}"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+                                        <TextBlock Text="{Binding CategoryName}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding DataContext.ShowCategoryInList, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource BoolVis}}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock x:Name="ListMessage" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" TextAlignment="Center"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" Visibility="Collapsed"/>
+                </Grid>
+            </DockPanel>
+
+            <GridSplitter x:Name="Split2" Grid.Column="3" Width="1" Background="{DynamicResource BorderBrush}"
+                          HorizontalAlignment="Center" VerticalAlignment="Stretch" ResizeBehavior="PreviousAndNext"/>
+
+            <!-- Player -->
+            <Grid Grid.Column="4">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition x:Name="InfoRow" Height="Auto"/>
+                    <RowDefinition x:Name="ControlsRow" Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Border x:Name="VideoFrame" Grid.Row="0" Background="#0E1A2E" Margin="12,12,12,8" CornerRadius="6">
+                    <v:VideoView x:Name="Video" HandleReady="Video_HandleReady">
+                        <!-- Overlay: catches double-click and shows status on top of the video -->
+                        <Grid x:Name="Overlay" Background="#01000000" MouseLeftButtonDown="Video_MouseLeftButtonDown"
+                              MouseMove="Overlay_MouseMove" PreviewMouseUp="Overlay_PreviewMouseUp" Loaded="Overlay_Loaded">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12"
+                                        IsHitTestVisible="False">
+                                <Border x:Name="RecBadge" Background="#CC000000" CornerRadius="4" Padding="7,2" Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="8" Height="8" Fill="#EF4444" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                        <TextBlock x:Name="RecText" Text="REC" FontSize="11" FontWeight="Bold" Foreground="White"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                            <!-- Typed channel number -->
+                            <Border x:Name="NumberBox" Background="#E6181B20" CornerRadius="10" Padding="18,8" Margin="24,48,0,0"
+                                    BorderBrush="#33FFFFFF" BorderThickness="1" IsHitTestVisible="False"
+                                    HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
+                                <StackPanel>
+                                    <TextBlock x:Name="NumberText" FontSize="40" FontWeight="SemiBold" Foreground="White"/>
+                                    <TextBlock x:Name="NumberName" FontSize="12" Foreground="#C8CCD2" MaxWidth="260" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Border>
+                            <StackPanel x:Name="IdlePanel" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource Icons}" FontSize="40" Foreground="#555B63"
+                                           HorizontalAlignment="Center"/>
+                                <TextBlock Text="Pick a channel and press Enter or double-click it" Foreground="#80868E"
+                                           HorizontalAlignment="Center" Margin="0,10,0,0"/>
+                            </StackPanel>
+                            <Border x:Name="StatusOverlay" Background="#B0000000" CornerRadius="8" Padding="16,10"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                                <TextBlock x:Name="StatusOverlayText" Foreground="White" FontSize="14" TextWrapping="Wrap"
+                                           MaxWidth="420" TextAlignment="Center"/>
+                            </Border>
+                            <Border x:Name="ToastBox" Background="#E6181B20" CornerRadius="8" Padding="12,8" Margin="16,16,16,0"
+                                    BorderBrush="#33FFFFFF" BorderThickness="1"
+                                    HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="ToastIcon" Text="&#xE722;" FontFamily="{StaticResource Icons}" Foreground="#E8EAED" FontSize="14"
+                                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBlock x:Name="ToastText" Foreground="White" FontSize="13" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- ===== Fullscreen only: channel title (top) ===== -->
+                            <Border x:Name="FsTopBar" Visibility="Collapsed" VerticalAlignment="Top" HorizontalAlignment="Stretch"
+                                    Background="#B0101216" Padding="24,14">
+                                <DockPanel>
+                                    <TextBlock x:Name="FsQuality" DockPanel.Dock="Right" Foreground="#C8CCD2" FontSize="13" VerticalAlignment="Center"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="FsTitle" Foreground="White" FontSize="18" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="FsNow" Foreground="#C8CCD2" FontSize="13" Margin="0,2,0,0"
+                                                   TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <!-- ===== Fullscreen only: controls (bottom, auto-hide) ===== -->
+                            <Border x:Name="FsControls" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                                    Margin="0,0,0,32" Background="#E6181B20" CornerRadius="12" Padding="10,8"
+                                    BorderBrush="#33FFFFFF" BorderThickness="1">
+                                <StackPanel Orientation="Horizontal">
+                                    <StackPanel.Resources>
+                                        <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                            <Setter Property="Width" Value="44"/>
+                                            <Setter Property="Height" Value="44"/>
+                                            <Setter Property="FontSize" Value="18"/>
+                                            <Setter Property="Foreground" Value="#E8EAED"/>
+                                        </Style>
+                                    </StackPanel.Resources>
+                                    <Button Content="&#xE892;" ToolTip="Previous channel (Page Up / Up)" Click="Prev_Click"/>
+                                    <Button x:Name="FsPlayPauseButton" Content="&#xE769;" ToolTip="Stop / resume live (Space)" Click="PlayPause_Click"/>
+                                    <Button Content="&#xE893;" ToolTip="Next channel (Page Down / Down)" Click="Next_Click"/>
+                                    <Border Width="1" Height="22" Background="#3A404A" Margin="8,0"/>
+                                    <Button Content="&#xEB9E;" ToolTip="Back 10 seconds (Left)" Click="Back10_Click"/>
+                                    <Button Content="&#xEB9D;" ToolTip="Forward 10 seconds (Right)" Click="Fwd10_Click"/>
+                                    <Button x:Name="FsLiveButton" Height="28" Width="Auto" Padding="10,0" FontSize="12" FontFamily="Segoe UI"
+                                            FontWeight="SemiBold" Margin="4,0" Click="GoLive_Click" ToolTip="Back to live (L)" Visibility="Collapsed"
+                                            Style="{StaticResource {x:Type Button}}"/>
+                                    <Border Width="1" Height="22" Background="#3A404A" Margin="8,0"/>
+                                    <Button x:Name="FsMuteButton" Content="&#xE767;" ToolTip="Mute (M)" Click="Mute_Click"/>
+                                    <Slider x:Name="FsVolumeSlider" Style="{StaticResource VolumeSlider}" Width="120" Minimum="0" Maximum="100"
+                                            VerticalAlignment="Center" Margin="4,0,8,0" ValueChanged="Volume_ValueChanged" IsMoveToPointEnabled="True"/>
+                                    <Border Width="1" Height="22" Background="#3A404A" Margin="8,0"/>
+                                    <Button Content="&#xE722;" ToolTip="Screenshot (S)" Click="Screenshot_Click"/>
+                                    <Button x:Name="FsSleepButton" Content="&#xE708;" ToolTip="Sleep timer" Click="Sleep_Click"/>
+                                    <Button Content="&#xE7F0;" ToolTip="Audio and subtitles (A)" Click="Tracks_Click"/>
+                                    <Button x:Name="FsRecordButton" Content="&#xE7C8;" ToolTip="Record this channel (R)" Click="Record_Click"/>
+                                    <Button x:Name="FsFavButton" Content="&#xE734;" ToolTip="Add to favorites (Ctrl+D)" Click="FavPlaying_Click"/>
+                                    <Button Content="&#xE7A7;" ToolTip="Last channel (Backspace)" Click="LastChannel_Click"/>
+                                    <Button x:Name="FsFullscreenButton" Content="&#xE73F;" ToolTip="Exit fullscreen (Esc)" Click="Fullscreen_Click"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- ===== Mini player (picture-in-picture) buttons ===== -->
+                            <StackPanel x:Name="PipBar" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        Margin="6" Visibility="Collapsed">
+                                <StackPanel.Resources>
+                                    <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                        <Setter Property="Width" Value="30"/>
+                                        <Setter Property="Height" Value="30"/>
+                                        <Setter Property="FontSize" Value="13"/>
+                                        <Setter Property="Foreground" Value="White"/>
+                                        <Setter Property="Background" Value="#A0101216"/>
+                                        <Setter Property="Margin" Value="3,0,0,0"/>
+                                    </Style>
+                                </StackPanel.Resources>
+                                <Button Content="&#xE769;" x:Name="PipPlayButton" ToolTip="Pause / resume (Space)" Click="PlayPause_Click"/>
+                                <Button Content="&#xE767;" x:Name="PipMuteButton" ToolTip="Mute (M)" Click="Mute_Click"/>
+                                <Button Content="&#xE73F;" ToolTip="Back to the full window (P)" Click="Pip_Click"/>
+                            </StackPanel>
+
+                            <!-- ===== TV mode: big channel browser ===== -->
+                            <Border x:Name="TvPanel" HorizontalAlignment="Left" Width="620" Visibility="Collapsed">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="#F20B0E13" Offset="0"/>
+                                        <GradientStop Color="#E00B0E13" Offset="0.75"/>
+                                        <GradientStop Color="#000B0E13" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <DockPanel Margin="56,44,110,44">
+                                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,18">
+                                        <TextBlock Text="&#xE76B;" DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" FontSize="18"
+                                                   Foreground="#80868E" VerticalAlignment="Center"/>
+                                        <TextBlock Text="&#xE76C;" DockPanel.Dock="Right" FontFamily="{StaticResource Icons}" FontSize="18"
+                                                   Foreground="#80868E" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TvCategory" FontSize="22" FontWeight="SemiBold" Foreground="White"
+                                                   TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="12,0"/>
+                                    </DockPanel>
+                                    <Border DockPanel.Dock="Bottom" Background="#22FFFFFF" CornerRadius="10" Padding="16,12" Margin="0,16,0,0">
+                                        <StackPanel>
+                                            <TextBlock x:Name="TvNow" FontSize="17" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="TvNext" FontSize="14" Foreground="#A0A6AE" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+                                            <TextBlock FontSize="12" Foreground="#6F7680" Margin="0,10,0,0"
+                                                       Text="↑↓ choose · Enter watch · ←→ category · Esc close"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <ListBox x:Name="TvList" MouseDoubleClick="TvList_MouseDoubleClick">
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
+                                                <Setter Property="Padding" Value="14,10"/>
+                                                <Setter Property="Focusable" Value="False"/>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Number}" FontSize="16" Foreground="#80868E"
+                                                               Width="44" VerticalAlignment="Center"/>
+                                                    <Image DockPanel.Dock="Left" Width="56" Height="36" Margin="0,0,16,0" Stretch="Uniform"
+                                                           Source="{Binding Icon, Converter={StaticResource Logo}}"/>
+                                                    <Border DockPanel.Dock="Right" Background="#EF4444" CornerRadius="4" Padding="7,2" VerticalAlignment="Center"
+                                                            Visibility="{Binding IsPlaying, Converter={StaticResource BoolVis}}">
+                                                        <TextBlock Text="LIVE" FontSize="12" FontWeight="Bold" Foreground="White"/>
+                                                    </Border>
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="22" VerticalAlignment="Center"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </DockPanel>
+                            </Border>
+                        </Grid>
+                    </v:VideoView>
+                </Border>
+
+                <!-- Title + selected channel bar -->
+                <StackPanel x:Name="InfoPanel" Grid.Row="1" Margin="14,0,14,6">
+                    <DockPanel>
+                        <TextBlock x:Name="QualityBadge" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource Text2Brush}"
+                                   VerticalAlignment="Center"/>
+                        <Button x:Name="FavButton" DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="28" Height="28"
+                                Content="&#xE734;" FontSize="14" ToolTip="Add to favorites (Ctrl+D)" Click="FavPlaying_Click"
+                                Margin="-6,0,2,0" Visibility="Collapsed"/>
+                        <TextBlock x:Name="PlayingTitle" Text="Nothing playing" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="PlayingSub" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0"/>
+
+                    <!-- TV guide: now / next -->
+                    <StackPanel x:Name="GuidePanel" Margin="0,8,0,0" Visibility="Collapsed">
+                        <DockPanel>
+                            <TextBlock x:Name="NowTime" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                       VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            <TextBlock Text="NOW" DockPanel.Dock="Left" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"
+                                       VerticalAlignment="Center" Width="38"/>
+                            <TextBlock x:Name="NowTitle" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <ProgressBar x:Name="NowProgress" Style="{StaticResource GuideBar}" Margin="38,4,0,4"/>
+                        <DockPanel x:Name="NextRow">
+                            <TextBlock x:Name="NextTime" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                       VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            <TextBlock Text="NEXT" DockPanel.Dock="Left" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedBrush}"
+                                       VerticalAlignment="Center" Width="38"/>
+                            <TextBlock x:Name="NextTitle" FontSize="12" Foreground="{DynamicResource Text2Brush}"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </StackPanel>
+
+                    <Border x:Name="SelectedBar" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6"
+                            Padding="10,7" Margin="0,10,0,0" Visibility="Collapsed">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Click="Watch_Click" Focusable="False">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE768;" FontFamily="{StaticResource Icons}" Foreground="White" FontSize="11"
+                                               VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock Text="Watch" Foreground="White"/>
+                                </StackPanel>
+                            </Button>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Selected" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                                <TextBlock x:Name="SelectedName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="SelectedNow" FontSize="11" Foreground="{DynamicResource Text2Brush}" TextTrimming="CharacterEllipsis"
+                                           Margin="0,2,0,0" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Controls -->
+                <Border x:Name="ControlsBar" Grid.Row="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="8,6">
+                    <DockPanel>
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                            <Button Style="{StaticResource IconButton}" Content="&#xE892;" ToolTip="Previous channel (Page Up)" Click="Prev_Click"/>
+                            <Button x:Name="PlayPauseButton" Style="{StaticResource IconButton}" Content="&#xE769;" ToolTip="Stop / resume live (Space)" Click="PlayPause_Click"/>
+                            <Button Style="{StaticResource IconButton}" Content="&#xE893;" ToolTip="Next channel (Page Down)" Click="Next_Click"/>
+                            <Button Style="{StaticResource IconButton}" Content="&#xE71A;" ToolTip="Stop and close the stream (X)" Click="Stop_Click"/>
+                            <Border Width="1" Height="18" Background="{DynamicResource BorderBrush}" Margin="6,0"/>
+                            <Button Style="{StaticResource IconButton}" Content="&#xEB9E;" ToolTip="Back 10 seconds (Left arrow)" Click="Back10_Click"/>
+                            <Button Style="{StaticResource IconButton}" Content="&#xEB9D;" ToolTip="Forward 10 seconds (Right arrow)" Click="Fwd10_Click"/>
+                            <Button x:Name="LiveButton" Height="24" Padding="8,0" FontSize="11" FontWeight="SemiBold" Margin="4,0,0,0"
+                                    Focusable="False" Click="GoLive_Click" ToolTip="Back to live (L)" Visibility="Collapsed"/>
+                            <Border Width="1" Height="18" Background="{DynamicResource BorderBrush}" Margin="6,0"/>
+                            <Button x:Name="MuteButton" Style="{StaticResource IconButton}" Content="&#xE767;" ToolTip="Mute (M)" Click="Mute_Click"/>
+                            <Slider x:Name="VolumeSlider" Style="{StaticResource VolumeSlider}" Width="100" Minimum="0" Maximum="100"
+                                    VerticalAlignment="Center" Margin="4,0,0,0" ValueChanged="Volume_ValueChanged"
+                                    IsMoveToPointEnabled="True"/>
+                            <TextBlock x:Name="VolumeText" FontSize="11" Foreground="{DynamicResource MutedBrush}" Width="34"
+                                       VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                            <TextBlock x:Name="SleepText" FontSize="11" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"
+                                       Margin="0,0,2,0" Visibility="Collapsed"/>
+                            <Button x:Name="TracksButton" Style="{StaticResource IconButton}" Content="&#xE7F0;" ToolTip="Audio and subtitles (A)" Click="Tracks_Click"/>
+                            <Button x:Name="RecordButton" Style="{StaticResource IconButton}" Content="&#xE7C8;" ToolTip="Record this channel (R)" Click="Record_Click"/>
+                            <Button Style="{StaticResource IconButton}" Content="&#xE714;" ToolTip="Save the last 30 seconds as a video (C)" Click="Clip_Click"/>
+                            <Button x:Name="SleepButton" Style="{StaticResource IconButton}" Content="&#xE708;" ToolTip="Sleep timer" Click="Sleep_Click"/>
+                            <Button Style="{StaticResource IconButton}" Content="&#xE722;" ToolTip="Screenshot (S)" Click="Screenshot_Click"/>
+                            <Button Style="{StaticResource IconButton}" Content="&#xE8A7;" ToolTip="Mini player, always on top (P)" Click="Pip_Click"/>
+                            <Button Style="{StaticResource IconButton}" Content="&#xE7A7;" ToolTip="Last channel (Backspace)" Click="LastChannel_Click"/>
+                            <Button x:Name="FullscreenButton" Style="{StaticResource IconButton}" Content="&#xE740;" ToolTip="Fullscreen (F)" Click="Fullscreen_Click"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ================= Status bar ================= -->
+        <Border x:Name="StatusBar" Grid.Row="2" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,1,0,0" Padding="14,5">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                           Text="Space pause · ←/→ 10s · L live · R record · C clip · G guide · P mini · T TV mode · 0-9 number · Ctrl+D favorite"/>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="CountText" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,0,16,0"/>
+                    <TextBlock x:Name="ConnText" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

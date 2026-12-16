@@ -89,6 +89,83 @@ In the channel list, holding OK on a channel adds it to Favorites. Inside Favori
 
 ---
 
+## Building from source
+
+### Layout
+
+| Path | What it is |
+|---|---|
+| `src/XtreamLive/` | Windows app — .NET 10 / WPF (`Models`, `Services`, `Views`, `Assets`, `native`) |
+| `tv/` | Google TV / Android TV app — Kotlin, Gradle (`tv/app/src/main/java/com/xtreamlive/tv`) |
+| `ios/` | iPhone / iPad app — SwiftUI; the Xcode project is generated from `ios/project.yml` by XcodeGen |
+| `tools/` | Helper scripts (icons, artwork, the libmpv fetch, publishing) |
+| `.github/workflows/ios.yml` | Builds and publishes the `.ipa` on GitHub's Mac runners |
+| `release.ps1`, `upload-release.ps1` | Build and publish a Windows release (Velopack → GitHub Releases) |
+
+### First: fetch libmpv (required for the Windows app)
+
+The Windows app plays video with **libmpv**. `libmpv-2.dll` is ~117 MB — over GitHub's 100 MB file
+limit — so it is **not stored in this repository**. Fetch it once after cloning:
+
+```powershell
+pwsh tools\fetch-libmpv.ps1
+```
+
+It downloads the newest 64-bit libmpv build, unpacks it (installing 7-Zip through winget if needed)
+and drops `libmpv-2.dll` into `src\XtreamLive\native\`. The build stops with a reminder if the file
+is missing. Known-good version: `v0.42.0-248-g97f1d5071`.
+
+### Windows app
+
+Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download). From the repo root:
+
+```powershell
+dotnet build src\XtreamLive\XtreamLive.csproj
+```
+
+```powershell
+dotnet run --project src\XtreamLive\XtreamLive.csproj
+```
+
+A release build is self-contained and single-file (`XtreamLive.exe` plus `libmpv-2.dll`). To produce
+a full installer and update package in `releases\`:
+
+```powershell
+.\release.ps1 -Version 1.0.5
+```
+
+### Google TV / Android TV app
+
+Needs a JDK 17+ and the Android SDK (`tools\setup-android.ps1` sets one up). From `tv\`:
+
+```powershell
+.\gradlew assembleRelease
+```
+
+Release signing reads the keystore password from the `XL_KEYSTORE_PASS` environment variable — no
+keystore or password is stored in this repository. An unsigned debug build needs neither:
+
+```powershell
+.\gradlew assembleDebug
+```
+
+### iPhone / iPad app
+
+No Mac is needed: pushing anything under `ios/` makes GitHub's Mac runners build the app and publish
+an unsigned `.ipa` as an `ios-<version>` release. To build locally on a Mac instead:
+
+```bash
+brew install xcodegen && cd ios && xcodegen generate && open XtreamLive.xcodeproj
+```
+
+### Not in this repository
+
+Build output (`bin`, `obj`, `build`, `out`, `publish`, `releases`), the libmpv DLL, and all signing
+material — keystores, certificates, provisioning profiles and API tokens. The release token is kept
+encrypted outside the project at `%AppData%\XtreamLive-dev\github-token.dat`.
+
+---
+
 ## Privacy
 
 - Your login stays on your device, with the password encrypted (Windows DPAPI / Android Keystore).

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="navy">#0B1A33</color>
+    <color name="panel">#E6121722</color>
+    <color name="panel_solid">#171C26</color>
+    <color name="accent">#3B82F6</color>
+    <color name="accent_soft">#333B82F6</color>
+    <color name="text">#F2F4F8</color>
+    <color name="text2">#B8C0CC</color>
+    <color name="muted">#7D8796</color>
+    <color name="live">#EF4444</color>
+    <color name="star">#FACC15</color>
+
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/navy</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColor">@color/text</item>
+    </style>
+
+    <style name="Dialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+</resources>
