@@ -899,8 +899,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         _fsHideTimer.Stop();
         if (!_fullscreen) return;
-        // Keep them up while the mouse is on the controls or while stopped.
-        if (FsControls.IsMouseOver || _player.IsStopped) { _fsHideTimer.Start(); return; }
+        // Keep them up while the mouse is on the controls, while stopped, or while one of their menus is open.
+        if (FsControls.IsMouseOver || _player.IsStopped || _fsMenu is not null) { _fsHideTimer.Start(); return; }
         FsTopBar.Visibility = FsControls.Visibility = Visibility.Collapsed;
         Overlay.Cursor = Cursors.None;
     }
@@ -1013,7 +1013,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             case Key.C when !ctrl:
                 e.Handled = true; await SaveClipAsync(); break;
             case Key.A when !ctrl:
-                ShowTracksMenu(_fullscreen ? FsControls : TracksButton); e.Handled = true; break;
+                ShowTracksMenu(_fullscreen ? FsTracksButton : TracksButton); e.Handled = true; break;
             case Key.G:
                 OpenGuide(); e.Handled = true; break;
             case Key.E when !ctrl:

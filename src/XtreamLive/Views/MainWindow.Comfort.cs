@@ -334,7 +334,7 @@ public partial class MainWindow
 
     private void Sleep_Click(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = PlacementMode.Top };
+        var menu = new ContextMenu { Placement = PlacementMode.Top };
         menu.Items.Add(Item("Off", () => SetSleep(null), isChecked: _sleepAt is null));
         foreach (var min in new[] { 15, 30, 45, 60, 90, 120 })
         {
@@ -344,7 +344,7 @@ public partial class MainWindow
         }
         if (_nowProgram is { } p && p.EndUtc > DateTime.UtcNow && !_player.IsStopped)
             menu.Items.Add(Item($"When this program ends ({p.EndUtc.ToLocalTime():t})", () => SetSleep(p.EndUtc.ToLocalTime())));
-        menu.IsOpen = true;
+        OpenBarMenu(menu, (UIElement)sender);
     }
 
     private void SetSleep(DateTime? at)

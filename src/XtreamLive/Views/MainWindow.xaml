@@ -360,7 +360,7 @@
                                     <Border Width="1" Height="22" Background="#3A404A" Margin="8,0"/>
                                     <Button Content="&#xE722;" ToolTip="Screenshot (S)" Click="Screenshot_Click"/>
                                     <Button x:Name="FsSleepButton" Content="&#xE708;" ToolTip="Sleep timer" Click="Sleep_Click"/>
-                                    <Button Content="&#xE7F0;" ToolTip="Audio and subtitles (A)" Click="Tracks_Click"/>
+                                    <Button x:Name="FsTracksButton" Content="&#xE7F0;" ToolTip="Audio and subtitles (A)" Click="Tracks_Click"/>
                                     <Button x:Name="FsRecordButton" Content="&#xE7C8;" ToolTip="Record this channel (R)" Click="Record_Click"/>
                                     <Button x:Name="FsFavButton" Content="&#xE734;" ToolTip="Add to favorites (Ctrl+D)" Click="FavPlaying_Click"/>
                                     <Button Content="&#xE7A7;" ToolTip="Last channel (Backspace)" Click="LastChannel_Click"/>

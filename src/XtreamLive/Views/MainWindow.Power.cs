@@ -172,15 +172,50 @@ public partial class MainWindow
 
     private void Tracks_Click(object sender, RoutedEventArgs e) => ShowTracksMenu((UIElement)sender);
 
+    /// <summary>The control-bar menu open from the fullscreen controls; keeps them from auto-hiding.</summary>
+    private ContextMenu? _fsMenu;
+
+    /// <summary>
+    /// Opens a control-bar menu above <paramref name="anchor"/>. The fullscreen controls live in the
+    /// overlay window, which never activates (WS_EX_NOACTIVATE); a menu owned by that window can't take
+    /// focus and closes at once. So for those buttons the menu is owned by this window and only placed
+    /// over the button.
+    /// </summary>
+    private void OpenBarMenu(ContextMenu menu, UIElement anchor)
+    {
+        if (Window.GetWindow(anchor) is { } owner && owner != this && PresentationSource.FromVisual(anchor) is not null)
+        {
+            anchor.UpdateLayout();
+            var topLeft = PointFromScreen(anchor.PointToScreen(new Point(0, 0)));
+            var bottomRight = PointFromScreen(anchor.PointToScreen(new Point(anchor.RenderSize.Width, anchor.RenderSize.Height)));
+            menu.PlacementTarget = this;
+            menu.PlacementRectangle = new Rect(topLeft, bottomRight);
+
+            _fsMenu = menu;
+            menu.Closed += (_, _) =>
+            {
+                if (_fsMenu != menu) return;
+                _fsMenu = null;
+                ShowFullscreenControls();
+            };
+            if (!IsActive) Activate();
+        }
+        else
+        {
+            menu.PlacementTarget = anchor;
+        }
+        menu.IsOpen = true;
+    }
+
     private void ShowTracksMenu(UIElement target)
     {
-        var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Top };
+        var menu = new ContextMenu { Placement = PlacementMode.Top };
         var tracks = _player.GetTracks();
         if (tracks.Count == 0)
         {
             menu.Items.Add(Item(_player.CurrentVariant is null ? "Start a channel first" : "This channel has no other audio or subtitles",
                                 () => { }, enabled: false));
-            menu.IsOpen = true;
+            OpenBarMenu(menu, target);
             return;
         }
 
@@ -200,7 +235,7 @@ public partial class MainWindow
             menu.Items.Add(Item(t.Label, () => { _player.SelectSubtitle(id); ShowToast("Subtitles: " + t.Label, 0xE7F0); }, isChecked: t.Selected));
         }
         if (subs.Count == 0) menu.Items.Add(Item("(none in this channel)", () => { }, enabled: false));
-        menu.IsOpen = true;
+        OpenBarMenu(menu, target);
     }
 
     // =============================================================== mini player (picture-in-picture)
