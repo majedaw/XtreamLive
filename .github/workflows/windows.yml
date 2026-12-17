@@ -1,0 +1,166 @@
+# Builds the Windows app on GitHub's Windows machines and publishes it with Velopack as the release
+# "vX.Y.Z" (installer, portable zip, full + delta update packages), the same way release.ps1 and
+# upload-release.ps1 do on a PC. Installed apps find it under Settings > Updates.
+#
+# Runs on every push to main that changes the Windows app, and by hand from the Actions tab (optionally
+# with a version). Without a version it takes the next patch after the highest vX.Y.Z tag; the ios-* and
+# tv-* releases are ignored. The release is created with this workflow's GITHUB_TOKEN, and GitHub does
+# not start workflows from events made with that token, so publishing never triggers another run.
+name: Windows app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'XtreamLive.slnx'
+      - 'tools/fetch-libmpv.ps1'
+      - 'tools/windows-release-version.sh'
+      - 'release.ps1'
+      - 'upload-release.ps1'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish, e.g. 1.1.0 (empty = next patch after the latest Windows release)'
+        required: false
+        default: ''
+
+# One Windows release at a time; a push during a run waits for it instead of cancelling a half-done upload.
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_SDK_VERSION: '10.0.405'
+  VPK_VERSION: '1.2.161'   # keep equal to the Velopack package version in XtreamLive.csproj
+  # libmpv-2.dll that ships in 1.0.4 - 1.0.7 (v0.42.0-248-g97f1d5071). To move to a newer libmpv,
+  # change this hash; the build then takes the newest one from tools/fetch-libmpv.ps1 and checks it.
+  LIBMPV_SHA256: 'C9DF787DF3DA482524D5156819B5DBD348FC7DAA9B93F2D35F5DAD234B1EB1EA'
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+      tag: ${{ steps.pick.outputs.tag }}
+      previous_tag: ${{ steps.pick.outputs.previous_tag }}
+      skip: ${{ steps.pick.outputs.skip }}
+    steps:
+      - name: Only release from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Windows releases are only published from main (this run is on ${GITHUB_REF})."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Pick the version
+        id: pick
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          HEAD_SHA: ${{ github.sha }}
+        run: bash tools/windows-release-version.sh
+
+  release:
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+      PREVIOUS_TAG: ${{ needs.version.outputs.previous_tag }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+      - name: Install vpk
+        run: |
+          $toolDir = Join-Path $env:RUNNER_TEMP 'vpk'
+          dotnet tool install vpk --version $env:VPK_VERSION --tool-path $toolDir
+          if ($LASTEXITCODE) { throw 'Installing vpk failed' }
+          Add-Content $env:GITHUB_PATH $toolDir
+
+      # vpk pack makes the delta package from the previous full package in releases\.
+      - name: Download the previous release (${{ env.PREVIOUS_TAG }})
+        if: env.PREVIOUS_TAG != ''
+        run: |
+          New-Item -ItemType Directory -Force releases | Out-Null
+          $prev = $env:PREVIOUS_TAG.TrimStart('v')
+          gh release download $env:PREVIOUS_TAG --repo $env:GITHUB_REPOSITORY --pattern "XtreamLive-$prev-full.nupkg" --dir releases
+          if ($LASTEXITCODE) { throw "Could not download XtreamLive-$prev-full.nupkg from release $env:PREVIOUS_TAG" }
+
+      - name: Get libmpv-2.dll
+        run: |
+          $dll = Join-Path $PWD 'src\XtreamLive\native\libmpv-2.dll'
+          New-Item -ItemType Directory -Force (Split-Path $dll) | Out-Null
+          # Same bytes as the previous release, so updates don't re-download the 117 MB DLL.
+          $prevPkg = Get-ChildItem releases -Filter '*-full.nupkg' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($prevPkg) {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip = [IO.Compression.ZipFile]::OpenRead($prevPkg.FullName)
+            try {
+              $entry = $zip.GetEntry('lib/app/libmpv-2.dll')
+              if ($entry) { [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dll, $true) }
+            } finally { $zip.Dispose() }
+          }
+          if (-not (Test-Path $dll) -or (Get-FileHash $dll -Algorithm SHA256).Hash -ne $env:LIBMPV_SHA256) {
+            Write-Host 'libmpv-2.dll with the expected hash is not in the previous release; fetching it.'
+            ./tools/fetch-libmpv.ps1 -Force
+          }
+          $hash = (Get-FileHash $dll -Algorithm SHA256).Hash
+          if ($hash -ne $env:LIBMPV_SHA256) { throw "libmpv-2.dll has SHA256 $hash, expected $env:LIBMPV_SHA256" }
+          Write-Host "libmpv-2.dll OK ($hash)"
+
+      - name: Publish XtreamLive ${{ env.VERSION }}
+        run: |
+          dotnet publish src\XtreamLive\XtreamLive.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:Version=$env:VERSION -o publish
+          if ($LASTEXITCODE) { throw 'dotnet publish failed' }
+
+      - name: Pack with Velopack
+        run: |
+          vpk pack --packId XtreamLive --packVersion $env:VERSION --packDir publish --mainExe XtreamLive.exe --runtime win-x64 `
+                   --icon src\XtreamLive\Assets\XtreamLive.ico `
+                   --packTitle XtreamLive --packAuthors XtreamLive -o releases
+          if ($LASTEXITCODE) { throw 'vpk pack failed' }
+
+      - name: Check the packages
+        run: |
+          $expected = @("XtreamLive-$env:VERSION-full.nupkg", 'XtreamLive-win-Setup.exe', 'XtreamLive-win-Portable.zip')
+          if ($env:PREVIOUS_TAG) { $expected += "XtreamLive-$env:VERSION-delta.nupkg" }
+          $missing = $expected | Where-Object { -not (Test-Path (Join-Path releases $_)) }
+          if ($missing) { throw "Missing from releases\: $($missing -join ', ')" }
+          Get-ChildItem releases | Format-Table Name, Length -AutoSize | Out-String | Write-Host
+
+      # A run that failed halfway through uploading leaves a draft release, which would block the retry.
+      - name: Remove a leftover draft of ${{ env.TAG }}
+        run: |
+          $drafts = gh api "repos/$env:GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.draft) | "\(.id) \(.tag_name)"'
+          if ($LASTEXITCODE) { throw 'Listing releases failed' }
+          $ids = @($drafts | Where-Object { $_ -and ($_ -split ' ')[1] -eq $env:TAG } | ForEach-Object { ($_ -split ' ')[0] })
+          foreach ($id in $ids) {
+            Write-Host "Deleting draft release $id"
+            gh api -X DELETE "repos/$env:GITHUB_REPOSITORY/releases/$id"
+            if ($LASTEXITCODE) { throw "Deleting draft release $id failed" }
+          }
+
+      - name: Publish to GitHub Releases
+        run: |
+          vpk upload github --repoUrl "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" --token $env:GH_TOKEN -o releases --publish `
+                            --releaseName "XtreamLive $env:VERSION" --tag $env:TAG --targetCommitish $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'vpk upload failed' }
+          "Published [XtreamLive $env:VERSION]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/tag/$env:TAG)" >> $env:GITHUB_STEP_SUMMARY
