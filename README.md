@@ -100,6 +100,7 @@ In the channel list, holding OK on a channel adds it to Favorites. Inside Favori
 | `ios/` | iPhone / iPad app — SwiftUI; the Xcode project is generated from `ios/project.yml` by XcodeGen |
 | `tools/` | Helper scripts (icons, artwork, the libmpv fetch, publishing) |
 | `.github/workflows/ios.yml` | Builds and publishes the `.ipa` on GitHub's Mac runners |
+| `.github/workflows/windows.yml` | Builds and publishes the Windows release (`vX.Y.Z`) on GitHub's Windows runners |
 | `release.ps1`, `upload-release.ps1` | Build and publish a Windows release (Velopack → GitHub Releases) |
 
 ### First: fetch libmpv (required for the Windows app)
@@ -127,12 +128,24 @@ dotnet build src\XtreamLive\XtreamLive.csproj
 dotnet run --project src\XtreamLive\XtreamLive.csproj
 ```
 
-A release build is self-contained and single-file (`XtreamLive.exe` plus `libmpv-2.dll`). To produce
-a full installer and update package in `releases\`:
+A release build is self-contained and single-file (`XtreamLive.exe` plus `libmpv-2.dll`).
+
+**Releases are automatic.** Every push to `main` that changes the Windows app (`src/**`, the solution,
+the libmpv fetch or release scripts) runs `.github/workflows/windows.yml` on GitHub's Windows machines.
+It takes the next patch version after the highest `vX.Y.Z` tag (the `ios-…` and `tv-…` releases are
+ignored), builds and packs with Velopack against the previous release so a small delta update is made,
+and publishes the release `vX.Y.Z` with the installer, portable zip and update packages. Installed apps
+then find it under **Settings → Updates**. To pick the version yourself (e.g. `1.1.0`), run the workflow
+from the Actions tab with **Run workflow** and enter it; it must be higher than the latest release.
+
+To build the same installer and update packages locally in `releases\` (e.g. to test before pushing):
 
 ```powershell
 .\release.ps1 -Version 1.0.5
 ```
+
+`upload-release.ps1 -Version 1.0.5` publishes a locally built release by hand, but don't mix the two for
+the same version: the workflow always continues from the highest `vX.Y.Z` tag on GitHub.
 
 ### Google TV / Android TV app
 
